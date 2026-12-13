@@ -16,14 +16,13 @@
 //!
 //! - `terminal.draw_web(closure)` drives the closure EVERY animation frame
 //!   (requestAnimationFrame). The closure borrows `App` mutably, calls
-//!   `on_tick()` (which advances demo data per frame — progress, sparkline,
-//!   sine signals, rotating log/event lists — and returns elapsed ms), then
-//!   `ui::draw(elapsed, frame, app)` renders, then tachyonfx effects are
-//!   processed with the same elapsed. State advances at DISPLAY REFRESH
-//!   RATE, not on a fixed timer.
-//! - `terminal.on_key_event(...)`: arrows = tab/task navigation, `q` sets
+//!   `on_tick()` (which refreshes the IPFS bridge snapshot and returns
+//!   elapsed ms), then `ui::draw(elapsed, frame, app)` renders, then
+//!   tachyonfx effects are processed with the same elapsed.
+//! - `terminal.on_key_event(...)`: Left/Right switch repo tabs, `q` sets
 //!   `should_quit` (unreachable in the browser loop — kept for parity),
-//!   `t` toggles the chart.
+//!   `:` opens the command bar, and each tab has its own single-letter
+//!   affordances (see `App::on_key`).
 //! - Backend selection: `MultiBackendBuilder::with_fallback(WebGl2)` in
 //!   src/backend.rs, overridable with `?backend=dom|canvas|webgl2`. The
 //!   builder INJECTS A FIXED FOOTER into <body> (src/utils.rs): IPFS
@@ -64,7 +63,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
 #[cfg(all(not(feature = "bundle-wry"), target_arch = "wasm32"))]
 fn browser_main() -> Result<(), Box<dyn Error>> {
-    let app_state = Rc::new(RefCell::new(App::new("Demo", true)));
+    let app_state = Rc::new(RefCell::new(App::new("ipfs-gh-pages")));
 
     let webgl2_options = WebGl2BackendOptions::new()
         .measure_performance(true)
@@ -80,6 +79,14 @@ fn browser_main() -> Result<(), Box<dyn Error>> {
         let app_state_cloned = app_state.clone();
         move |event| {
             let mut app_state = app_state_cloned.borrow_mut();
+            if app_state.help_open {
+                match event.code {
+                    KeyCode::Esc => app_state.help_open = false,
+                    KeyCode::Char('?') => app_state.help_open = false,
+                    _ => {}
+                }
+                return;
+            }
             if app_state.input_active {
                 match event.code {
                     KeyCode::Enter => app_state.submit_input(),
@@ -115,9 +122,22 @@ fn browser_main() -> Result<(), Box<dyn Error>> {
                 KeyCode::Down => {
                     app_state.on_down();
                 }
+                KeyCode::Enter => {
+                    app_state.on_enter();
+                }
+                KeyCode::Backspace => {
+                    app_state.on_back();
+                }
                 KeyCode::Char(c) => app_state.on_key(c),
                 _ => {}
             }
+        }
+    })?;
+
+    terminal.on_mouse_event({
+        let app_state_cloned = app_state.clone();
+        move |event| {
+            app_state_cloned.borrow_mut().on_mouse(&event);
         }
     })?;
 

@@ -351,6 +351,18 @@ async function refreshRepoMetadata() {
   }
 }
 
+// Terminal view (opt-in add-value): shown only when the deploy overlaid
+// the prebuilt ratzilla TUI at ./index-rust.html (the action's
+// include-tui input). Probe-based — hidden until the file is real, the
+// live-values idiom; plain deploys see nothing.
+fetch('index-rust.html', { method: 'HEAD' })
+  .then((r) => {
+    if (!r.ok) return;
+    const link = document.getElementById('terminal-view-link');
+    if (link) link.hidden = false;
+  })
+  .catch(() => {});
+
 function applyRepoMetadata(meta) {
   const { repo, languages } = meta;
   const setCount = (id, n) => {
@@ -3351,27 +3363,6 @@ setInterval(() => {
         if (docPublish.textContent !== cmd) docPublish.textContent = cmd;
       }
     }
-    // Mapping chips (design objective 2): Kubo equivalent at the control.
-    const chipCar = document.getElementById('chip-car-export');
-    if (chipCar) {
-      const root = cloneCidEl?.textContent.trim();
-      if (root && root.startsWith('baf')) {
-        const cmd = `ipfs dag export ${root}`;
-        if (chipCar.textContent !== cmd) chipCar.textContent = cmd;
-      }
-    }
-    const chipFetch = document.getElementById('chip-fetch-get');
-    if (chipFetch && inputCid) {
-      const cid = inputCid.value.trim();
-      const cmd = `ipfs get ${cid && /^[a-z0-9]+$/i.test(cid) ? cid : '<CID>'}`;
-      if (chipFetch.textContent !== cmd) chipFetch.textContent = cmd;
-    }
-    const chipSwarm = document.getElementById('chip-swarm-connect');
-    if (chipSwarm && inputMultiaddr) {
-      const ma = inputMultiaddr.value.trim();
-      const cmd = ma ? `ipfs swarm connect '${ma}'` : "ipfs swarm connect '<multiaddr>'";
-      if (chipSwarm.textContent !== cmd) chipSwarm.textContent = cmd;
-    }
     // Publish tab help: pin command + full gateway URL once something is published.
     const publishHelp = document.getElementById('publish-help');
     if (publishHelp && publishHelp.style.display !== 'none') {
@@ -3422,6 +3413,30 @@ setInterval(() => {
         }
       }
     }
+  }
+  // Mapping chips (design objective 2): Kubo equivalent at the control.
+  // These track input fields only — they must refresh every tick, so they
+  // live OUTSIDE the if (ma) block: a dropped relay reservation must not
+  // freeze them (the cdp-ui fetch-chip check failed in CI on exactly that).
+  const chipCar = document.getElementById('chip-car-export');
+  if (chipCar) {
+    const root = cloneCidEl?.textContent.trim();
+    if (root && root.startsWith('baf')) {
+      const cmd = `ipfs dag export ${root}`;
+      if (chipCar.textContent !== cmd) chipCar.textContent = cmd;
+    }
+  }
+  const chipFetch = document.getElementById('chip-fetch-get');
+  if (chipFetch && inputCid) {
+    const cid = inputCid.value.trim();
+    const cmd = `ipfs get ${cid && /^[a-z0-9]+$/i.test(cid) ? cid : '<CID>'}`;
+    if (chipFetch.textContent !== cmd) chipFetch.textContent = cmd;
+  }
+  const chipSwarm = document.getElementById('chip-swarm-connect');
+  if (chipSwarm && inputMultiaddr) {
+    const maInput = inputMultiaddr.value.trim();
+    const cmd = maInput ? `ipfs swarm connect '${maInput}'` : "ipfs swarm connect '<multiaddr>'";
+    if (chipSwarm.textContent !== cmd) chipSwarm.textContent = cmd;
   }
 }, 2000);
 
