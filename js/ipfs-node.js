@@ -51,6 +51,7 @@ import { zipSync } from 'fflate';
 import { GitStore } from './git-objects.js';
 import { makeSmartHttp } from './git-smart.js';
 import { classifyIndexSync } from './index-merge.js';
+import { latestRunByWorkflow } from './github-actions.js';
 
 // ---- repo identity (parity: main.js lines 27-41) ---------------------------
 
@@ -68,6 +69,29 @@ const { repoOwner, repoName } = (() => {
   return { repoOwner: 'gnostr', repoName: 'gnostr-repo' };
 })();
 const repoFullName = `${repoOwner}/${repoName}`;
+
+// Repo file listing + root README, injected by scripts/build-ipfs-js.mjs
+// (REPO_ROOT-aware, same walk as the vite bundle). The Rust TUI renders
+// these on its Code tab. Absent when loaded unbundled — default to empty.
+const repoFilesList = typeof REPO_FILES === 'string' ? JSON.parse(REPO_FILES) : [];
+const repoReadmeText = typeof REPO_README === 'string' ? REPO_README : '';
+const repoGitMeta = {
+  branch: typeof REPO_BRANCH === 'string' ? REPO_BRANCH : 'main',
+  lastCommitMsg: typeof REPO_LAST_COMMIT === 'string' ? REPO_LAST_COMMIT : '',
+  lastCommitTime: typeof REPO_LAST_TIME === 'string' ? REPO_LAST_TIME : '',
+  shortSha: typeof REPO_SHORT_SHA === 'string' ? REPO_SHORT_SHA : '',
+  commitCount: typeof REPO_COMMIT_COUNT === 'string' ? REPO_COMMIT_COUNT : '',
+  latestTag: typeof REPO_LATEST_TAG === 'string' ? REPO_LATEST_TAG : '',
+  commitsSinceTag: typeof REPO_COMMITS_SINCE_TAG === 'string' ? REPO_COMMITS_SINCE_TAG : '',
+  upstream: typeof REPO_UPSTREAM === 'string' ? REPO_UPSTREAM : '',
+  ahead: typeof REPO_AHEAD === 'string' ? REPO_AHEAD : '',
+  behind: typeof REPO_BEHIND === 'string' ? REPO_BEHIND : '',
+  dirty: typeof REPO_DIRTY === 'boolean' ? REPO_DIRTY : false,
+  tags: typeof REPO_TAGS === 'string' ? JSON.parse(REPO_TAGS) : []
+};
+// Workflow summaries from .github/workflows (definitions only — run
+// status lives on the git host).
+const repoWorkflows = typeof REPO_WORKFLOWS === 'string' ? JSON.parse(REPO_WORKFLOWS) : [];
 
 const GOSSIP_TOPIC = `repo-gossip:${repoFullName}`;
 const CHAT_TOPIC = `${GOSSIP_TOPIC}:chat`;
@@ -118,7 +142,17 @@ function resolveEndpoints(field) {
 // ---- state (JS -> Rust) -----------------------------------------------------
 
 const state = {
-  repo: { owner: repoOwner, name: repoName, fullName: repoFullName, version: repoIdentity.version },
+  repo: {
+    owner: repoOwner,
+    name: repoName,
+    fullName: repoFullName,
+    version: repoIdentity.version,
+    files: repoFilesList,
+    readme: repoReadmeText,
+    workflows: repoWorkflows,
+    actions: { runs: [], error: '', updatedAt: '' },
+    ...repoGitMeta
+  },
   node: { status: 'starting', peerId: null, multiaddrs: [], protocols: [], connections: [] },
   chat: { inbox: [] }, // { signer, verified, text, timestamp } — newest first, cap 50
   issues: [], // { cid, title, timestamp } — newest first (local index view)
@@ -128,6 +162,37 @@ const state = {
   results: {} // command results keyed by id
 };
 window.__ipfsState = state;
+
+// ---- live Actions run status (optional service) ----------------------------
+// api.github.com allows anonymous CORS GETs (60 req/h/IP); we poll every
+// 5 minutes. A failed or rate-limited fetch only fills state.repo.actions
+// .error — the TUI's workflow map never depends on it
+// (docs/optional-services.md). Matching lives in js/github-actions.js.
+
+const ACTIONS_CACHE_MS = 5 * 60 * 1000;
+
+async function refreshActionsStatus() {
+  const url = `https://api.github.com/repos/${repoOwner}/${repoName}/actions/runs?per_page=20`;
+  try {
+    const res = await fetch(url, {
+      headers: { Accept: 'application/vnd.github+json' },
+      cache: 'no-store'
+    });
+    if (!res.ok) {
+      state.repo.actions.error = `GitHub API ${res.status}`;
+      return;
+    }
+    const payload = await res.json();
+    state.repo.actions.runs = latestRunByWorkflow(repoWorkflows, payload.workflow_runs || []);
+    state.repo.actions.error = '';
+    state.repo.actions.updatedAt = new Date().toISOString();
+  } catch (err) {
+    state.repo.actions.error = err && err.message ? err.message : 'unreachable';
+  }
+}
+
+refreshActionsStatus();
+setInterval(refreshActionsStatus, ACTIONS_CACHE_MS);
 
 // ---- footer status (written into the ratzilla footer) -----------------------
 

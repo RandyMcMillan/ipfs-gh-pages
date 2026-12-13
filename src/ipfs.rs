@@ -41,6 +41,37 @@ mod imp {
     }
 
     #[derive(Clone, Debug, Default)]
+    pub struct WorkflowJob {
+        pub name: String,
+        pub runs_on: String,
+        pub needs: String,
+    }
+
+    #[derive(Clone, Debug, Default)]
+    pub struct Workflow {
+        pub file: String,
+        pub name: String,
+        pub jobs: Vec<WorkflowJob>,
+    }
+
+    #[derive(Clone, Debug, Default)]
+    pub struct ReleaseTag {
+        pub tag: String,
+        pub date: String,
+        pub subject: String,
+    }
+
+    #[derive(Clone, Debug, Default)]
+    pub struct ActionRun {
+        pub file: String,
+        pub name: String,
+        pub status: String,
+        pub conclusion: String,
+        pub run_number: String,
+        pub head_branch: String,
+    }
+
+    #[derive(Clone, Debug, Default)]
     pub struct Snapshot {
         pub node_status: String,
         pub peer_id: String,
@@ -54,6 +85,26 @@ mod imp {
         pub service_names: Vec<String>,
         pub git_seen: usize,
         pub serving: bool,
+        pub repo_owner: String,
+        pub repo_name: String,
+        pub repo_version: String,
+        pub repo_files: Vec<String>,
+        pub repo_readme: String,
+        pub workflows: Vec<Workflow>,
+        pub repo_branch: String,
+        pub repo_last_commit: String,
+        pub repo_last_commit_time: String,
+        pub repo_short_sha: String,
+        pub repo_commit_count: String,
+        pub repo_latest_tag: String,
+        pub repo_commits_since_tag: String,
+        pub repo_upstream: String,
+        pub repo_ahead: String,
+        pub repo_behind: String,
+        pub repo_dirty: bool,
+        pub repo_tags: Vec<ReleaseTag>,
+        pub action_runs: Vec<ActionRun>,
+        pub actions_error: String,
     }
 
     fn window() -> JsValue {
@@ -165,6 +216,87 @@ mod imp {
                 .unwrap_or(false);
         }
 
+        if let Ok(repo) = Reflect::get(&state, &JsValue::from_str("repo")) {
+            snap.repo_owner = get_string(&repo, "owner");
+            snap.repo_name = get_string(&repo, "name");
+            snap.repo_version = get_string(&repo, "version");
+            snap.repo_files = get_array(&repo, "files")
+                .into_iter()
+                .filter_map(|v| v.as_string())
+                .collect();
+            snap.repo_readme = get_string(&repo, "readme");
+            snap.repo_branch = get_string(&repo, "branch");
+            snap.repo_last_commit = get_string(&repo, "lastCommitMsg");
+            snap.repo_last_commit_time = get_string(&repo, "lastCommitTime");
+            snap.repo_short_sha = get_string(&repo, "shortSha");
+            snap.repo_commit_count = get_string(&repo, "commitCount");
+            snap.repo_latest_tag = get_string(&repo, "latestTag");
+            snap.repo_commits_since_tag = get_string(&repo, "commitsSinceTag");
+            snap.repo_upstream = get_string(&repo, "upstream");
+            snap.repo_ahead = get_string(&repo, "ahead");
+            snap.repo_behind = get_string(&repo, "behind");
+            snap.repo_dirty = get_bool(&repo, "dirty");
+            snap.repo_tags = get_array(&repo, "tags")
+                .into_iter()
+                .filter_map(|t| {
+                    if !t.is_object() {
+                        return None;
+                    }
+                    Some(ReleaseTag {
+                        tag: get_string(&t, "tag"),
+                        date: get_string(&t, "date"),
+                        subject: get_string(&t, "subject"),
+                    })
+                })
+                .collect();
+            if let Ok(actions) = Reflect::get(&repo, &JsValue::from_str("actions")) {
+                snap.actions_error = get_string(&actions, "error");
+                snap.action_runs = get_array(&actions, "runs")
+                    .into_iter()
+                    .filter_map(|r| {
+                        if !r.is_object() {
+                            return None;
+                        }
+                        let run = Reflect::get(&r, &JsValue::from_str("run")).ok()?;
+                        Some(ActionRun {
+                            file: get_string(&r, "file"),
+                            name: get_string(&r, "name"),
+                            status: get_string(&run, "status"),
+                            conclusion: get_string(&run, "conclusion"),
+                            run_number: get_string(&run, "runNumber"),
+                            head_branch: get_string(&run, "headBranch"),
+                        })
+                    })
+                    .collect();
+            }
+            snap.workflows = get_array(&repo, "workflows")
+                .into_iter()
+                .filter_map(|w| {
+                    if !w.is_object() {
+                        return None;
+                    }
+                    let jobs = get_array(&w, "jobs")
+                        .into_iter()
+                        .filter_map(|j| {
+                            if !j.is_object() {
+                                return None;
+                            }
+                            Some(WorkflowJob {
+                                name: get_string(&j, "name"),
+                                runs_on: get_string(&j, "runs_on"),
+                                needs: get_string(&j, "needs"),
+                            })
+                        })
+                        .collect();
+                    Some(Workflow {
+                        file: get_string(&w, "file"),
+                        name: get_string(&w, "name"),
+                        jobs,
+                    })
+                })
+                .collect();
+        }
+
         snap
     }
 
@@ -269,6 +401,37 @@ mod imp {
     }
 
     #[derive(Clone, Debug, Default)]
+    pub struct WorkflowJob {
+        pub name: String,
+        pub runs_on: String,
+        pub needs: String,
+    }
+
+    #[derive(Clone, Debug, Default)]
+    pub struct Workflow {
+        pub file: String,
+        pub name: String,
+        pub jobs: Vec<WorkflowJob>,
+    }
+
+    #[derive(Clone, Debug, Default)]
+    pub struct ReleaseTag {
+        pub tag: String,
+        pub date: String,
+        pub subject: String,
+    }
+
+    #[derive(Clone, Debug, Default)]
+    pub struct ActionRun {
+        pub file: String,
+        pub name: String,
+        pub status: String,
+        pub conclusion: String,
+        pub run_number: String,
+        pub head_branch: String,
+    }
+
+    #[derive(Clone, Debug, Default)]
     pub struct Snapshot {
         pub node_status: String,
         pub peer_id: String,
@@ -282,6 +445,26 @@ mod imp {
         pub service_names: Vec<String>,
         pub git_seen: usize,
         pub serving: bool,
+        pub repo_owner: String,
+        pub repo_name: String,
+        pub repo_version: String,
+        pub repo_files: Vec<String>,
+        pub repo_readme: String,
+        pub workflows: Vec<Workflow>,
+        pub repo_branch: String,
+        pub repo_last_commit: String,
+        pub repo_last_commit_time: String,
+        pub repo_short_sha: String,
+        pub repo_commit_count: String,
+        pub repo_latest_tag: String,
+        pub repo_commits_since_tag: String,
+        pub repo_upstream: String,
+        pub repo_ahead: String,
+        pub repo_behind: String,
+        pub repo_dirty: bool,
+        pub repo_tags: Vec<ReleaseTag>,
+        pub action_runs: Vec<ActionRun>,
+        pub actions_error: String,
     }
 
     pub fn poll() -> Snapshot {
@@ -301,4 +484,7 @@ mod imp {
     }
 }
 
-pub use imp::{cmd, json_field, poll, take_result, ChatMessage, Connection, IssueEntry, Snapshot};
+pub use imp::{
+    cmd, json_field, poll, take_result, ActionRun, ChatMessage, Connection, IssueEntry, ReleaseTag,
+    Snapshot, Workflow, WorkflowJob,
+};

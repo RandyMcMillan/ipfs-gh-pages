@@ -1,123 +1,18 @@
 use crate::effects;
 use crate::ipfs;
-use rand::{
-    distr::{Distribution, Uniform},
-    rngs::SmallRng,
-    SeedableRng,
-};
-use ratzilla::ratatui::widgets::ListState;
+use ratzilla::event::{MouseButton, MouseEvent, MouseEventKind};
+use ratzilla::ratatui::layout::Rect;
 use tachyonfx::{Duration, EffectManager};
 
-const TASKS: [&str; 24] = [
-    "Item1", "Item2", "Item3", "Item4", "Item5", "Item6", "Item7", "Item8", "Item9", "Item10",
-    "Item11", "Item12", "Item13", "Item14", "Item15", "Item16", "Item17", "Item18", "Item19",
-    "Item20", "Item21", "Item22", "Item23", "Item24",
-];
-
-const LOGS: [(&str, &str); 26] = [
-    ("Event1", "INFO"),
-    ("Event2", "INFO"),
-    ("Event3", "CRITICAL"),
-    ("Event4", "ERROR"),
-    ("Event5", "INFO"),
-    ("Event6", "INFO"),
-    ("Event7", "WARNING"),
-    ("Event8", "INFO"),
-    ("Event9", "INFO"),
-    ("Event10", "INFO"),
-    ("Event11", "CRITICAL"),
-    ("Event12", "INFO"),
-    ("Event13", "INFO"),
-    ("Event14", "INFO"),
-    ("Event15", "INFO"),
-    ("Event16", "INFO"),
-    ("Event17", "ERROR"),
-    ("Event18", "ERROR"),
-    ("Event19", "INFO"),
-    ("Event20", "INFO"),
-    ("Event21", "WARNING"),
-    ("Event22", "INFO"),
-    ("Event23", "INFO"),
-    ("Event24", "WARNING"),
-    ("Event25", "INFO"),
-    ("Event26", "INFO"),
-];
-
-const EVENTS: [(&str, u64); 24] = [
-    ("B1", 9),
-    ("B2", 12),
-    ("B3", 5),
-    ("B4", 8),
-    ("B5", 2),
-    ("B6", 4),
-    ("B7", 5),
-    ("B8", 9),
-    ("B9", 14),
-    ("B10", 15),
-    ("B11", 1),
-    ("B12", 0),
-    ("B13", 4),
-    ("B14", 6),
-    ("B15", 4),
-    ("B16", 6),
-    ("B17", 4),
-    ("B18", 7),
-    ("B19", 13),
-    ("B20", 8),
-    ("B21", 11),
-    ("B22", 9),
-    ("B23", 3),
-    ("B24", 5),
-];
-
-#[derive(Clone)]
-pub struct RandomSignal {
-    distribution: Uniform<u64>,
-    rng: SmallRng,
-}
-
-impl RandomSignal {
-    pub fn new(lower: u64, upper: u64) -> Self {
-        Self {
-            distribution: Uniform::new(lower, upper).unwrap(),
-            rng: SmallRng::seed_from_u64(0),
-        }
-    }
-}
-
-impl Iterator for RandomSignal {
-    type Item = u64;
-    fn next(&mut self) -> Option<u64> {
-        Some(self.distribution.sample(&mut self.rng))
-    }
-}
-
-#[derive(Clone)]
-pub struct SinSignal {
-    x: f64,
-    interval: f64,
-    period: f64,
-    scale: f64,
-}
-
-impl SinSignal {
-    pub const fn new(interval: f64, period: f64, scale: f64) -> Self {
-        Self {
-            x: 0.0,
-            interval,
-            period,
-            scale,
-        }
-    }
-}
-
-impl Iterator for SinSignal {
-    type Item = (f64, f64);
-    fn next(&mut self) -> Option<Self::Item> {
-        let point = (self.x, (self.x * 1.0 / self.period).sin() * self.scale);
-        self.x += self.interval;
-        Some(point)
-    }
+/// Clickable region actions, registered per frame by ui::draw and
+/// dispatched by App::on_mouse (immediate-mode hit testing).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UiAction {
+    SwitchTab(usize),
+    TreeRow(usize),
+    IssueRow(usize),
+    WfRow(usize),
+    PeerRow(usize),
 }
 
 pub struct TabsState<'a> {
@@ -142,95 +37,12 @@ impl<'a> TabsState<'a> {
     }
 }
 
-pub struct StatefulList<T> {
-    pub state: ListState,
-    pub items: Vec<T>,
-}
-
-impl<T> StatefulList<T> {
-    pub fn with_items(items: Vec<T>) -> Self {
-        Self {
-            state: ListState::default(),
-            items,
-        }
-    }
-
-    pub fn next(&mut self) {
-        let i = match self.state.selected() {
-            Some(i) => {
-                if i >= self.items.len() - 1 {
-                    0
-                } else {
-                    i + 1
-                }
-            }
-            None => 0,
-        };
-        self.state.select(Some(i));
-    }
-
-    pub fn previous(&mut self) {
-        let i = match self.state.selected() {
-            Some(i) => {
-                if i == 0 {
-                    self.items.len() - 1
-                } else {
-                    i - 1
-                }
-            }
-            None => 0,
-        };
-        self.state.select(Some(i));
-    }
-}
-
-pub struct Signal<S: Iterator> {
-    source: S,
-    pub points: Vec<S::Item>,
-    tick_rate: usize,
-}
-
-impl<S> Signal<S>
-where
-    S: Iterator,
-{
-    fn on_tick(&mut self) {
-        self.points.drain(0..self.tick_rate);
-        self.points
-            .extend(self.source.by_ref().take(self.tick_rate));
-    }
-}
-
-pub struct Signals {
-    pub sin1: Signal<SinSignal>,
-    pub sin2: Signal<SinSignal>,
-    pub window: [f64; 2],
-}
-
-impl Signals {
-    fn on_tick(&mut self) {
-        self.sin1.on_tick();
-        self.sin2.on_tick();
-        self.window[0] += 1.0;
-        self.window[1] += 1.0;
-    }
-}
-
-pub struct Server<'a> {
-    pub name: &'a str,
-    pub location: &'a str,
-    pub coords: (f64, f64),
-    pub status: &'a str,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InputTarget {
     Connect,
     Fetch,
     Publish,
     Chat,
-    KuboDetect,
-    KuboPin,
     KuboRpc,
     ServicesSet,
     GitClone,
@@ -243,19 +55,21 @@ pub enum InputTarget {
     RawCommand,
 }
 
+/// One visible row of the Code tab file tree: connector prefix (the
+/// ├──/└──/│ guide lines), entry name, repo-relative path, and whether
+/// it is a directory.
+#[derive(Clone)]
+pub struct TreeRow {
+    pub prefix: String,
+    pub name: String,
+    pub path: String,
+    pub is_dir: bool,
+}
+
 pub struct App<'a> {
     pub title: &'a str,
     pub should_quit: bool,
     pub tabs: TabsState<'a>,
-    pub show_chart: bool,
-    pub progress: f64,
-    pub sparkline: Signal<RandomSignal>,
-    pub tasks: StatefulList<&'a str>,
-    pub logs: StatefulList<(&'a str, &'a str)>,
-    pub signals: Signals,
-    pub barchart: Vec<(&'a str, u64)>,
-    pub servers: Vec<Server<'a>>,
-    pub enhanced_graphics: bool,
     pub effects: EffectManager<EffectKey>,
     pub last_frame: web_time::Instant,
     /// Latest snapshot of the JS IPFS backend (js/ipfs-node.js), refreshed
@@ -269,22 +83,45 @@ pub struct App<'a> {
     pub input_active: bool,
     pub input_buffer: String,
     pub input_target: InputTarget,
-    /// Command id awaiting its async result, with the target it belongs to.
-    pub pending: Option<(u64, InputTarget)>,
+    /// In-flight bridge commands: command id -> the input target its
+    /// result belongs to. A map, not a single slot, so overlapping ops
+    /// (a click while a key op is running) never clobber each other.
+    pub pending: std::collections::HashMap<u64, InputTarget>,
     /// One-line status shown on the active tab (command results/errors).
     pub last_result: String,
-    /// Fetched content for the Fetch tab (text or directory listing).
+    /// Fetched content for the Wiki tab (text or directory listing).
     pub fetch_output: String,
     /// Publish result lines (CID, gateway URL, pin command).
     pub publish_output: String,
     /// Repo publish result (root CID + commands).
     pub repo_output: String,
+    /// Expanded directories in the Code tab's file tree (paths relative to
+    /// the repo root), and the cursor row over the visible rows.
+    pub open_dirs: std::collections::BTreeSet<String>,
+    pub tree_cursor: usize,
+    /// Cursor row in the Issues tab listing (drives the detail panel).
+    pub issue_cursor: usize,
+    /// Cursor row in the Actions tab workflow list.
+    pub wf_cursor: usize,
+    /// Cursor row in the Peer tab connection table (drives the detail pane).
+    pub peer_cursor: usize,
+    /// Compact-mode drill-in: the detail view of a master/detail tab owns
+    /// the full width (iOS navigation-stack idiom). Backspace/Enter backs
+    /// out.
+    pub detail_open: bool,
+    /// Last rendered frame width, cached by ui::draw each frame — the
+    /// responsive breakpoint source for input handling.
+    pub last_width: u16,
+    /// Clickable regions registered by this frame's draw pass.
+    pub regions: Vec<(Rect, UiAction)>,
     /// Vim-style `:` command bar (any bridge op, any tab). A true PTY
     /// terminal is impossible here — the TUI renders from wasm, which
     /// cannot spawn processes — so this is the in-app command line.
     pub cmd_open: bool,
     pub cmd_buffer: String,
     pub cmd_output: String,
+    /// lazygit-style `?` help overlay.
+    pub help_open: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, Ord, PartialOrd, Eq, PartialEq)]
@@ -294,74 +131,16 @@ pub enum EffectKey {
 }
 
 impl<'a> App<'a> {
-    pub fn new(title: &'a str, enhanced_graphics: bool) -> Self {
-        let mut rand_signal = RandomSignal::new(0, 100);
-        let sparkline_points = rand_signal.by_ref().take(300).collect();
-        let mut sin_signal = SinSignal::new(0.2, 3.0, 18.0);
-        let sin1_points = sin_signal.by_ref().take(100).collect();
-        let mut sin_signal2 = SinSignal::new(0.1, 2.0, 10.0);
-        let sin2_points = sin_signal2.by_ref().take(200).collect();
-
+    pub fn new(title: &'a str) -> Self {
         let mut effects = EffectManager::default();
         effects.add_effect(effects::startup());
-        effects.add_effect(effects::pulsate_selected_tab());
         App {
             title,
             should_quit: false,
             tabs: TabsState::new(vec![
-                "Home", "About", "Status", "Theme", "IPFS", "Peers", "Fetch", "Publish", "Chat",
-                "Kubo", "Services", "Git", "Repo", "Issues",
+                "Code", "Issues", "Pulls", "Actions", "Projects", "Wiki", "Security", "Insights",
+                "Settings", "Peer", "Publish",
             ]),
-            show_chart: true,
-            progress: 0.0,
-            sparkline: Signal {
-                source: rand_signal,
-                points: sparkline_points,
-                tick_rate: 1,
-            },
-            tasks: StatefulList::with_items(TASKS.to_vec()),
-            logs: StatefulList::with_items(LOGS.to_vec()),
-            signals: Signals {
-                sin1: Signal {
-                    source: sin_signal,
-                    points: sin1_points,
-                    tick_rate: 5,
-                },
-                sin2: Signal {
-                    source: sin_signal2,
-                    points: sin2_points,
-                    tick_rate: 10,
-                },
-                window: [0.0, 20.0],
-            },
-            barchart: EVENTS.to_vec(),
-            servers: vec![
-                Server {
-                    name: "NorthAmerica-1",
-                    location: "New York City",
-                    coords: (40.71, -74.00),
-                    status: "Up",
-                },
-                Server {
-                    name: "Europe-1",
-                    location: "Paris",
-                    coords: (48.85, 2.35),
-                    status: "Failure",
-                },
-                Server {
-                    name: "SouthAmerica-1",
-                    location: "São Paulo",
-                    coords: (-23.54, -46.62),
-                    status: "Up",
-                },
-                Server {
-                    name: "Asia-1",
-                    location: "Singapore",
-                    coords: (1.35, 103.86),
-                    status: "Up",
-                },
-            ],
-            enhanced_graphics,
             effects,
             last_frame: web_time::Instant::now(),
             ipfs: ipfs::Snapshot::default(),
@@ -369,23 +148,24 @@ impl<'a> App<'a> {
             input_active: false,
             input_buffer: String::new(),
             input_target: InputTarget::Connect,
-            pending: None,
+            pending: std::collections::HashMap::new(),
             last_result: String::new(),
             fetch_output: String::new(),
             publish_output: String::new(),
             repo_output: String::new(),
+            open_dirs: std::collections::BTreeSet::new(),
+            tree_cursor: 0,
+            issue_cursor: 0,
+            wf_cursor: 0,
+            peer_cursor: 0,
+            detail_open: false,
+            last_width: 120,
+            regions: Vec::new(),
             cmd_open: false,
             cmd_buffer: String::new(),
             cmd_output: String::new(),
+            help_open: false,
         }
-    }
-
-    pub fn on_up(&mut self) {
-        self.tasks.previous();
-    }
-
-    pub fn on_down(&mut self) {
-        self.tasks.next();
     }
 
     pub fn on_right(&mut self) {
@@ -398,55 +178,201 @@ impl<'a> App<'a> {
         self.add_transition_tab_effect();
     }
 
+    /// Immediate children of `dir` in the repo file tree: directories
+    /// first (flagged true), then files.
+    fn code_entries_in(&self, dir: &str) -> Vec<(String, bool)> {
+        let prefix = if dir.is_empty() {
+            String::new()
+        } else {
+            format!("{dir}/")
+        };
+        let mut dirs: Vec<String> = vec![];
+        let mut files: Vec<String> = vec![];
+        for path in &self.ipfs.repo_files {
+            if !path.starts_with(&prefix) {
+                continue;
+            }
+            let rest = &path[prefix.len()..];
+            if rest.is_empty() {
+                continue;
+            }
+            match rest.split_once('/') {
+                Some((head, _)) => {
+                    if !dirs.iter().any(|d| d == head) {
+                        dirs.push(head.to_string());
+                    }
+                }
+                None => files.push(rest.to_string()),
+            }
+        }
+        dirs.sort_by_key(|a| a.to_lowercase());
+        files.sort_by_key(|a| a.to_lowercase());
+        dirs.into_iter()
+            .map(|d| (d, true))
+            .chain(files.into_iter().map(|f| (f, false)))
+            .collect()
+    }
+
+    /// The fully rendered tree: recursive walk with expand-in-place — a
+    /// directory's children appear (indented, connector-lined) only while
+    /// its path sits in `open_dirs`.
+    pub fn code_tree_rows(&self) -> Vec<TreeRow> {
+        fn walk(app: &App, dir: &str, prefix: String, rows: &mut Vec<TreeRow>) {
+            let entries = app.code_entries_in(dir);
+            let total = entries.len();
+            for (i, (name, is_dir)) in entries.iter().enumerate() {
+                let last = i + 1 == total;
+                let connector = if last { "└── " } else { "├── " };
+                let path = if dir.is_empty() {
+                    name.clone()
+                } else {
+                    format!("{dir}/{name}")
+                };
+                let is_open = *is_dir && app.open_dirs.contains(&path);
+                rows.push(TreeRow {
+                    prefix: format!("{prefix}{connector}"),
+                    name: name.clone(),
+                    path: path.clone(),
+                    is_dir: *is_dir,
+                });
+                if is_open {
+                    let child_prefix = format!("{prefix}{}", if last { "    " } else { "│   " });
+                    walk(app, &path, child_prefix, rows);
+                }
+            }
+        }
+        let mut rows = vec![];
+        walk(self, "", String::new(), &mut rows);
+        rows
+    }
+
+    /// Up arrow: move the cursor in the active tab's list (Code tree,
+    /// Issues), if it has one.
+    pub fn on_up(&mut self) {
+        match self.tabs.index {
+            0 if self.tree_cursor > 0 => self.tree_cursor -= 1,
+            1 if self.issue_cursor > 0 => self.issue_cursor -= 1,
+            3 if self.wf_cursor > 0 => self.wf_cursor -= 1,
+            9 if self.peer_cursor > 0 => self.peer_cursor -= 1,
+            _ => {}
+        }
+    }
+
+    /// Down arrow — cursor clamps at render against the live entry count.
+    pub fn on_down(&mut self) {
+        match self.tabs.index {
+            0 => self.tree_cursor += 1,
+            1 => self.issue_cursor += 1,
+            3 => self.wf_cursor += 1,
+            9 => self.peer_cursor += 1,
+            _ => {}
+        }
+    }
+
+    /// Enter: on Code, expand/collapse the directory under the cursor; on
+    /// master/detail tabs (Issues, Actions, Peer) in compact width, drill
+    /// into the detail view (iOS-style). Leaf rows are no-ops.
+    pub fn on_enter(&mut self) {
+        let compact =
+            crate::theme::layout_class(self.last_width) == crate::theme::LayoutClass::Compact;
+        if matches!(self.tabs.index, 1 | 3 | 9) && compact {
+            self.detail_open = true;
+            return;
+        }
+        if self.tabs.index != 0 {
+            return;
+        }
+        let rows = self.code_tree_rows();
+        let Some(row) = rows.get(self.tree_cursor) else {
+            return;
+        };
+        if row.is_dir && !self.open_dirs.remove(&row.path) {
+            self.open_dirs.insert(row.path.clone());
+        }
+    }
+
+    /// Backspace: close a drilled-in detail view first; on Code, collapse
+    /// the whole tree back to the root listing.
+    pub fn on_back(&mut self) {
+        if self.detail_open {
+            self.detail_open = false;
+            return;
+        }
+        if self.tabs.index == 0 {
+            self.open_dirs.clear();
+            self.tree_cursor = 0;
+        }
+    }
+
     pub fn on_key(&mut self, c: char) {
         match c {
             'q' => {
                 self.should_quit = true;
             }
-            't' => {
-                self.show_chart = !self.show_chart;
+            '?' => {
+                self.help_open = !self.help_open;
+            }
+            // lazygit-style digit jumps: 1-9 select tabs 1-9, 0 selects tab 10.
+            '1'..='9' => {
+                let idx = (c as usize) - ('1' as usize);
+                if idx < self.tabs.titles.len() {
+                    self.tabs.index = idx;
+                    self.add_transition_tab_effect();
+                }
+            }
+            '0' => {
+                if self.tabs.titles.len() > 9 {
+                    self.tabs.index = 9;
+                    self.add_transition_tab_effect();
+                }
             }
             ':' | '\\' => {
                 // Vim-style command bar, available on every tab.
                 self.cmd_open = true;
                 self.cmd_buffer.clear();
             }
-            'c' if self.tabs.index == 5 => self.start_input(InputTarget::Connect),
-            'f' if self.tabs.index == 6 => self.start_input(InputTarget::Fetch),
-            'p' if self.tabs.index == 7 => self.start_input(InputTarget::Publish),
-            'm' if self.tabs.index == 8 => self.start_input(InputTarget::Chat),
-            'd' if self.tabs.index == 9 => {
-                if let Some(id) = ipfs::cmd("kuboDetect", "{}") {
-                    self.pending = Some((id, InputTarget::KuboDetect));
-                    self.last_result = "detecting kubo (ports 5001-5010)...".to_string();
-                }
-            }
-            'p' if self.tabs.index == 9 => self.start_input(InputTarget::KuboPin),
-            'k' if self.tabs.index == 9 => self.start_input(InputTarget::KuboRpc),
-            's' if self.tabs.index == 10 => self.start_input(InputTarget::ServicesSet),
-            'c' if self.tabs.index == 11 => self.start_input(InputTarget::GitClone),
-            'a' if self.tabs.index == 11 => self.start_input(InputTarget::GitAdvertise),
-            's' if self.tabs.index == 11 => self.start_input(InputTarget::GitCloneSmart),
-            'u' if self.tabs.index == 11 => self.start_input(InputTarget::GitPullSmart),
-            'l' if self.tabs.index == 11 => {
-                if let Some(id) = ipfs::cmd("git.clones", "{}") {
-                    self.pending = Some((id, InputTarget::GitCloneSmart));
-                    self.last_result = "listing clones...".to_string();
-                }
-            }
-            'p' if self.tabs.index == 12 => {
+            // Code: publish the whole repo tree to IPFS.
+            'p' if self.tabs.index == 0 => {
                 if let Some(id) = ipfs::cmd("repo.publishAll", "{}") {
-                    self.pending = Some((id, InputTarget::RepoPublish));
+                    self.pending.insert(id, InputTarget::RepoPublish);
                     self.last_result = "publishing repo tree...".to_string();
                 }
             }
-            'i' if self.tabs.index == 13 => self.start_input(InputTarget::IssueCreate),
-            's' if self.tabs.index == 13 => {
+            // Issues.
+            'i' if self.tabs.index == 1 => self.start_input(InputTarget::IssueCreate),
+            'j' if self.tabs.index == 1 => self.on_down(),
+            'k' if self.tabs.index == 1 => self.on_up(),
+            's' if self.tabs.index == 1 => {
                 if let Some(id) = ipfs::cmd("issues.sync", "{}") {
-                    self.pending = Some((id, InputTarget::IssueCreate));
+                    self.pending.insert(id, InputTarget::IssueCreate);
                     self.last_result = "syncing issues from IPNS...".to_string();
                 }
             }
+            // Actions.
+            'j' if self.tabs.index == 3 => self.on_down(),
+            'k' if self.tabs.index == 3 => self.on_up(),
+            // Pulls: clone / advertise through the app.
+            'c' if self.tabs.index == 2 => self.start_input(InputTarget::GitClone),
+            'a' if self.tabs.index == 2 => self.start_input(InputTarget::GitAdvertise),
+            's' if self.tabs.index == 2 => self.start_input(InputTarget::GitCloneSmart),
+            'u' if self.tabs.index == 2 => self.start_input(InputTarget::GitPullSmart),
+            'l' if self.tabs.index == 2 => {
+                if let Some(id) = ipfs::cmd("git.clones", "{}") {
+                    self.pending.insert(id, InputTarget::GitCloneSmart);
+                    self.last_result = "listing clones...".to_string();
+                }
+            }
+            // Wiki: fetch a CID's content for reading.
+            'f' if self.tabs.index == 5 => self.start_input(InputTarget::Fetch),
+            // Settings: optional service endpoints.
+            's' if self.tabs.index == 8 => self.start_input(InputTarget::ServicesSet),
+            // Peer: dial a multiaddr, or chat over gossipsub.
+            'c' if self.tabs.index == 9 => self.start_input(InputTarget::Connect),
+            'j' if self.tabs.index == 9 => self.on_down(),
+            'k' if self.tabs.index == 9 => self.on_up(),
+            'm' if self.tabs.index == 9 => self.start_input(InputTarget::Chat),
+            // Publish: arbitrary text/content.
+            'p' if self.tabs.index == 10 => self.start_input(InputTarget::Publish),
             _ => {}
         }
     }
@@ -537,7 +463,7 @@ impl<'a> App<'a> {
             (head, arg)
         };
         if let Some(id) = ipfs::cmd(op, &arg) {
-            self.pending = Some((id, InputTarget::RawCommand));
+            self.pending.insert(id, InputTarget::RawCommand);
             self.cmd_output = format!("{line} -> working...");
         } else {
             self.cmd_output = "bridge unavailable (window.__ipfsCmd missing)".to_string();
@@ -560,7 +486,7 @@ impl<'a> App<'a> {
                 args.join(",")
             );
             if let Some(id) = ipfs::cmd("kubo.rpc", &arg) {
-                self.pending = Some((id, InputTarget::KuboRpc));
+                self.pending.insert(id, InputTarget::KuboRpc);
                 self.last_result = "working...".to_string();
             } else {
                 self.last_result = "bridge unavailable (window.__ipfsCmd missing)".to_string();
@@ -581,8 +507,6 @@ impl<'a> App<'a> {
             InputTarget::Fetch => "fetch",
             InputTarget::Publish => "publish",
             InputTarget::Chat => "chatSend",
-            InputTarget::KuboDetect => "kuboDetect",
-            InputTarget::KuboPin => "kuboPin",
             InputTarget::KuboRpc => "kubo.rpc",
             InputTarget::ServicesSet => "services.set",
             InputTarget::GitClone => "git.clone",
@@ -594,7 +518,7 @@ impl<'a> App<'a> {
             InputTarget::RawCommand => "raw-command",
         };
         if let Some(id) = ipfs::cmd(op, &arg) {
-            self.pending = Some((id, self.input_target));
+            self.pending.insert(id, self.input_target);
             self.last_result = "working...".to_string();
         } else {
             self.last_result = "bridge unavailable (window.__ipfsCmd missing)".to_string();
@@ -603,13 +527,21 @@ impl<'a> App<'a> {
     }
 
     fn finish_pending(&mut self) {
-        let Some((id, target)) = self.pending else {
-            return;
-        };
-        let Some(result) = ipfs::take_result(id) else {
-            return;
-        };
-        self.pending = None;
+        // Drain every completed command; still-running ids stay in the map
+        // for a later tick. Collect first — apply_result may submit again.
+        let ids: Vec<u64> = self.pending.keys().copied().collect();
+        for id in ids {
+            let Some(result) = ipfs::take_result(id) else {
+                continue;
+            };
+            let Some(target) = self.pending.remove(&id) else {
+                continue;
+            };
+            self.apply_result(target, result);
+        }
+    }
+
+    fn apply_result(&mut self, target: InputTarget, result: Result<String, String>) {
         match result {
             Ok(value) => {
                 self.last_result = match target {
@@ -632,8 +564,6 @@ impl<'a> App<'a> {
                     }
                     InputTarget::Chat => "sent".to_string(),
                     InputTarget::Connect => "connected".to_string(),
-                    InputTarget::KuboDetect => format!("kubo: {value}"),
-                    InputTarget::KuboPin => format!("pinned: {value}"),
                     InputTarget::KuboRpc => {
                         let method = ipfs::json_field(&value, "method").unwrap_or_default();
                         let response = ipfs::json_field(&value, "response").unwrap_or(value);
@@ -713,6 +643,62 @@ impl<'a> App<'a> {
         }
     }
 
+    /// Mouse input: left-click hit-tests the registered regions (topmost
+    /// wins). ratzilla 0.3.1 surfaces no wheel events, so list scrolling
+    /// stays keyboard-driven; wheel lands with a ratzilla bump.
+    pub fn on_mouse(&mut self, event: &MouseEvent) {
+        if event.kind != MouseEventKind::SingleClick(MouseButton::Left) {
+            return;
+        }
+        let (col, row) = (event.col, event.row);
+        if let Some((_, action)) = self
+            .regions
+            .iter()
+            .rev()
+            .find(|(rect, _)| {
+                col >= rect.x
+                    && col < rect.x + rect.width
+                    && row >= rect.y
+                    && row < rect.y + rect.height
+            })
+            .map(|(r, a)| (*r, *a))
+        {
+            self.run_action(action);
+        }
+    }
+
+    fn run_action(&mut self, action: UiAction) {
+        match action {
+            UiAction::SwitchTab(i) => {
+                if self.tabs.index != i {
+                    self.tabs.index = i;
+                    self.detail_open = false;
+                    self.add_transition_tab_effect();
+                }
+            }
+            UiAction::TreeRow(i) => {
+                if self.tabs.index == 0 {
+                    self.tree_cursor = i;
+                }
+            }
+            UiAction::IssueRow(i) => {
+                if self.tabs.index == 1 {
+                    self.issue_cursor = i;
+                }
+            }
+            UiAction::WfRow(i) => {
+                if self.tabs.index == 3 {
+                    self.wf_cursor = i;
+                }
+            }
+            UiAction::PeerRow(i) => {
+                if self.tabs.index == 9 {
+                    self.peer_cursor = i;
+                }
+            }
+        }
+    }
+
     pub fn on_tick(&mut self) -> Duration {
         // Refresh the IPFS backend snapshot ~every half second (the draw
         // loop runs at display refresh rate; Reflect reads are cheap but
@@ -722,21 +708,6 @@ impl<'a> App<'a> {
             self.ipfs = ipfs::poll();
         }
         self.finish_pending();
-
-        // Update progress
-        self.progress += 0.001;
-        if self.progress > 1.0 {
-            self.progress = 0.0;
-        }
-
-        self.sparkline.on_tick();
-        self.signals.on_tick();
-
-        let log = self.logs.items.pop().unwrap();
-        self.logs.items.insert(0, log);
-
-        let event = self.barchart.pop().unwrap();
-        self.barchart.insert(0, event);
 
         // calculate elapsed time since last frame
         let now = web_time::Instant::now();
@@ -749,5 +720,208 @@ impl<'a> App<'a> {
     fn add_transition_tab_effect(&mut self) {
         let effect = effects::change_tab();
         self.effects.add_unique_effect(EffectKey::ChangeTab, effect);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn app_with_files(files: &[&str]) -> App<'static> {
+        let mut app = App::new("test-repo");
+        app.ipfs.repo_files = files.iter().map(|s| s.to_string()).collect();
+        app
+    }
+
+    #[test]
+    fn code_entries_lists_dirs_first_then_files_case_insensitively() {
+        let app = app_with_files(&["src/app.rs", "README.md", "src/ui.rs", "Makefile"]);
+        let entries = app.code_entries_in("");
+        let names: Vec<(String, bool)> = entries.iter().map(|(n, d)| (n.clone(), *d)).collect();
+        assert_eq!(
+            names,
+            vec![
+                ("src".to_string(), true),
+                ("Makefile".to_string(), false),
+                ("README.md".to_string(), false)
+            ]
+        );
+    }
+
+    #[test]
+    fn code_entries_in_subdirectory_filters_by_prefix() {
+        let app = app_with_files(&["src/app.rs", "src/ui.rs", "tests/x.rs"]);
+        let entries = app.code_entries_in("src");
+        let names: Vec<String> = entries.iter().map(|(n, _)| n.clone()).collect();
+        assert_eq!(names, vec!["app.rs", "ui.rs"]);
+    }
+
+    #[test]
+    fn code_tree_rows_renders_connector_guides() {
+        let mut app = app_with_files(&["src/app.rs", "src/ui.rs", "README.md"]);
+        // Collapsed: two root rows, dir first with ├──, last file └──.
+        let rows = app.code_tree_rows();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].prefix, "├── ");
+        assert!(rows[0].is_dir);
+        assert_eq!(rows[0].path, "src");
+        assert_eq!(rows[1].prefix, "└── ");
+        assert_eq!(rows[1].name, "README.md");
+        // Expand src: children indented under a continuing guide.
+        app.open_dirs.insert("src".to_string());
+        let rows = app.code_tree_rows();
+        assert_eq!(rows.len(), 4);
+        assert_eq!(rows[1].prefix, "│   ├── ");
+        assert_eq!(rows[1].path, "src/app.rs");
+        assert_eq!(rows[2].prefix, "│   └── ");
+        assert_eq!(rows[3].prefix, "└── ");
+    }
+
+    #[test]
+    fn enter_toggles_dir_and_back_clears() {
+        let mut app = app_with_files(&["src/app.rs"]);
+        app.on_enter(); // cursor 0 = src dir
+        assert!(app.open_dirs.contains("src"));
+        app.tree_cursor = 1; // the file row — no-op
+        app.on_enter();
+        assert_eq!(app.open_dirs.len(), 1);
+        app.tree_cursor = 0;
+        app.on_enter(); // collapse again
+        assert!(app.open_dirs.is_empty());
+        app.open_dirs.insert("a".to_string());
+        app.open_dirs.insert("b".to_string());
+        app.on_back();
+        assert!(app.open_dirs.is_empty());
+        assert_eq!(app.tree_cursor, 0);
+    }
+
+    #[test]
+    fn tabs_wrap_in_both_directions() {
+        let mut app = App::new("t");
+        let n = app.tabs.titles.len();
+        app.tabs.index = n - 1;
+        app.tabs.next();
+        assert_eq!(app.tabs.index, 0);
+        app.tabs.previous();
+        assert_eq!(app.tabs.index, n - 1);
+    }
+
+    #[test]
+    fn json_escape_quotes_backslashes_and_controls() {
+        assert_eq!(App::json_escape("a\"b\\c\nd"), "a\\\"b\\\\c\\nd");
+        assert_eq!(App::json_escape("\u{1}"), "\\u0001");
+        assert_eq!(App::json_escape("plain"), "plain");
+    }
+}
+
+#[cfg(test)]
+mod nav_tests {
+    use super::*;
+
+    #[test]
+    fn up_down_dispatch_to_the_active_tab_cursor() {
+        let mut app = App::new("t");
+        app.tabs.index = 3; // Actions
+        app.on_down();
+        app.on_down();
+        assert_eq!(app.wf_cursor, 2);
+        app.on_up();
+        assert_eq!(app.wf_cursor, 1);
+        app.tabs.index = 9; // Peer
+        app.on_down();
+        assert_eq!(app.peer_cursor, 1);
+        assert_eq!(app.wf_cursor, 1, "cursors are per-tab");
+        app.tabs.index = 2; // Pulls has no list
+        app.on_down();
+        assert_eq!(app.wf_cursor, 1, "no-list tabs leave cursors alone");
+    }
+
+    #[test]
+    fn digit_jumps_land_and_wrap_via_arrows() {
+        let mut app = App::new("t");
+        app.on_key('5');
+        assert_eq!(app.tabs.index, 4, "'5' -> Projects");
+        app.on_key('0');
+        assert_eq!(app.tabs.index, 9, "'0' -> Peer");
+        app.on_key('1');
+        assert_eq!(app.tabs.index, 0);
+        app.on_left();
+        assert_eq!(app.tabs.index, app.tabs.titles.len() - 1, "left wraps");
+    }
+}
+
+#[cfg(test)]
+mod mouse_tests {
+    use super::*;
+    use ratzilla::event::{MouseButton, MouseEvent, MouseEventKind};
+    use ratzilla::ratatui::layout::Rect;
+
+    fn click(col: u16, row: u16) -> MouseEvent {
+        MouseEvent {
+            kind: MouseEventKind::SingleClick(MouseButton::Left),
+            col,
+            row,
+            ctrl: false,
+            alt: false,
+            shift: false,
+        }
+    }
+
+    #[test]
+    fn click_hit_tests_regions_topmost_wins() {
+        let mut app = App::new("t");
+        app.tabs.index = 1; // row actions are guarded to their tab
+                            // Draw order: background first, the row's region after — the
+                            // hit-test scans last-to-first, so the row wins inside its rect.
+        app.regions
+            .push((Rect::new(0, 0, 100, 40), UiAction::SwitchTab(4)));
+        app.regions
+            .push((Rect::new(10, 5, 20, 1), UiAction::IssueRow(7)));
+        app.on_mouse(&click(15, 5));
+        assert_eq!(app.issue_cursor, 7, "topmost region wins");
+        assert_eq!(app.tabs.index, 1, "row selection does not switch tabs");
+        app.on_mouse(&click(90, 30));
+        assert_eq!(app.tabs.index, 4, "background region catches the rest");
+        assert_eq!(app.issue_cursor, 7, "row selection untouched");
+    }
+
+    #[test]
+    fn non_click_events_are_ignored() {
+        let mut app = App::new("t");
+        app.tabs.index = 2;
+        let moved = MouseEvent {
+            kind: MouseEventKind::Moved,
+            col: 3,
+            row: 3,
+            ctrl: false,
+            alt: false,
+            shift: false,
+        };
+        app.on_mouse(&moved);
+        assert_eq!(app.tabs.index, 2);
+    }
+}
+
+#[cfg(test)]
+mod pending_tests {
+    use super::*;
+
+    #[test]
+    fn overlapping_ops_no_longer_clobber_each_other() {
+        let mut app = App::new("t");
+        // Simulate two in-flight commands (the bridge is a host stub here,
+        // so arm the map the way submit paths do).
+        app.pending.insert(1, InputTarget::IssueCreate);
+        app.pending.insert(2, InputTarget::RepoPublish);
+        assert_eq!(app.pending.len(), 2);
+        assert_eq!(app.pending.get(&1), Some(&InputTarget::IssueCreate));
+        assert_eq!(app.pending.get(&2), Some(&InputTarget::RepoPublish));
+        // finish_pending with no results ready leaves both armed.
+        app.finish_pending();
+        assert_eq!(app.pending.len(), 2);
+        // Draining removes only the completed one.
+        app.pending.remove(&1);
+        assert_eq!(app.pending.len(), 1);
+        assert!(app.pending.contains_key(&2));
     }
 }
